@@ -1,0 +1,2221 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Isometric playground v4 extension</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            studio: {
+              950: '#090d16',
+              900: '#0f172a',
+              850: '#131d33',
+              800: '#1e293b',
+              700: '#334155',
+              600: '#475569',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #090d16;
+      color: #e2e8f0;
+      user-select: none;
+    }
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+    /* Checkerboard for transparent tile previews */
+    .bg-checker {
+      background-image:
+        linear-gradient(45deg, #1e293b 25%, transparent 25%),
+        linear-gradient(-45deg, #1e293b 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #1e293b 75%),
+        linear-gradient(-45deg, transparent 75%, #1e293b 75%);
+      background-size: 10px 10px;
+      background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+      background-color: #0f172a;
+    }
+
+    .pixelated {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    input[type="range"] {
+      accent-color: #06b6d4;
+    }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      opacity: 0.6;
+    }
+    canvas {
+      display: block;
+      touch-action: none;
+    }
+
+    /* v4 Fix: Non-overlapping Tileset Palette Grid */
+    .palette-scroll-wrapper {
+      overflow-y: auto;
+      overflow-x: hidden;
+      min-height: 220px;
+      max-height: 45vh;
+      flex: 0 0 auto;
+      padding: 8px;
+      background-color: rgba(9, 13, 22, 0.6);
+    }
+
+    .palette-grid {
+      --palette-tile-size: 52px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(var(--palette-tile-size, 48px), 1fr));
+      grid-auto-rows: max-content;
+      align-content: start;
+      gap: 6px;
+      width: 100%;
+      height: auto;
+    }
+
+    .palette-tile-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      aspect-ratio: 1 / 1;
+      width: 100%;
+      height: auto;
+      min-height: var(--palette-tile-size, 48px);
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+      box-sizing: border-box;
+      border-radius: 8px;
+      padding: 2px;
+      cursor: pointer;
+    }
+
+    .palette-tile-thumb {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .palette-tile-badge {
+      position: absolute;
+      bottom: 2px;
+      right: 2px;
+      background: rgba(15, 23, 42, 0.82);
+      color: #cbd5e1;
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-size: 9px;
+      line-height: 1.1;
+      font-family: 'JetBrains Mono', monospace;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen bg-studio-950 text-slate-200 font-sans">
+
+  <!-- Hidden file inputs -->
+  <input id="tilesetFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+  <input id="jsonFileInput" type="file" accept="application/json,.json" class="hidden" />
+
+  <!-- Top Toolbar -->
+  <header class="h-14 shrink-0 bg-studio-900 border-b border-studio-700/80 px-3 flex items-center justify-between gap-2 overflow-x-auto z-20">
+    <!-- Brand & Upload -->
+    <div class="flex items-center gap-3 shrink-0">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+          <svg class="w-5 h-5 text-slate-950" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2L3 7v10l9 5 9-5V7l-9-5zm0 2.18L18.82 8 12 11.82 5.18 8 12 4.18zM5 9.82l6 3.33v6.67l-6-3.33V9.82zm14 6.67l-6 3.33v-6.67l6-3.33v6.67z"/>
+          </svg>
+        </div>
+        <div class="leading-tight hidden sm:block">
+          <div class="flex items-center gap-1.5">
+            <h1 class="text-sm font-bold tracking-tight text-white">Isometric playground</h1>
+            <span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">V4 EXTENSION</span>
+          </div>
+          <p class="text-[10px] text-emerald-400 font-mono uppercase tracking-wider">Studio Tileset Tester</p>
+        </div>
+      </div>
+
+      <div class="h-6 w-px bg-studio-700 hidden sm:block"></div>
+
+      <button id="btnUploadTileset" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 text-xs font-semibold shadow-md shadow-cyan-500/20 transition cursor-pointer shrink-0">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+        <span>Upload Tileset PNG</span>
+      </button>
+    </div>
+
+    <!-- Center Tools -->
+    <div class="flex items-center gap-1 bg-studio-950/70 p-1 rounded-xl border border-studio-700/70 shrink-0">
+      <button data-tool="brush" title="Brush [B]" class="tool-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+        <span class="hidden md:inline">Brush</span>
+        <kbd class="text-[10px] font-mono opacity-70 hidden lg:inline">B</kbd>
+      </button>
+      <button data-tool="eraser" title="Eraser [E]" class="tool-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white hover:bg-studio-800 border border-transparent">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+        <span class="hidden md:inline">Eraser</span>
+        <kbd class="text-[10px] font-mono opacity-70 hidden lg:inline">E</kbd>
+      </button>
+      <button data-tool="eyedropper" title="Eyedropper [I]" class="tool-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white hover:bg-studio-800 border border-transparent">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>
+        <span class="hidden md:inline">Pick</span>
+        <kbd class="text-[10px] font-mono opacity-70 hidden lg:inline">I</kbd>
+      </button>
+      <button data-tool="fill" title="Flood Fill [G]" class="tool-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white hover:bg-studio-800 border border-transparent">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"/></svg>
+        <span class="hidden md:inline">Fill</span>
+        <kbd class="text-[10px] font-mono opacity-70 hidden lg:inline">G</kbd>
+      </button>
+      <button data-tool="pan" title="Pan [H / Space]" class="tool-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white hover:bg-studio-800 border border-transparent">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 113 0m-3 6a1.5 1.5 0 00-3 0v2a7.5 7.5 0 0015 0v-5a1.5 1.5 0 00-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 013 0v1m0 0V11m0-5.5a1.5 1.5 0 013 0v3m0 0V11"/></svg>
+        <span class="hidden md:inline">Pan</span>
+        <kbd class="text-[10px] font-mono opacity-70 hidden lg:inline">H</kbd>
+      </button>
+    </div>
+
+    <!-- Right Actions -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <div class="flex items-center gap-1 bg-studio-950/70 px-2 py-1 rounded-lg border border-studio-700/70">
+        <span class="text-[10px] text-slate-400 uppercase font-semibold hidden xl:inline">Grid</span>
+        <select id="gridSizeSelect" class="bg-transparent text-xs font-mono text-cyan-300 focus:outline-none cursor-pointer">
+          <option value="8" class="bg-studio-900 text-white">8x8</option>
+          <option value="12" selected class="bg-studio-900 text-white">12x12</option>
+          <option value="16" class="bg-studio-900 text-white">16x16</option>
+          <option value="20" class="bg-studio-900 text-white">20x20</option>
+          <option value="24" class="bg-studio-900 text-white">24x24</option>
+        </select>
+      </div>
+
+      <button id="btnUndo" title="Undo (Ctrl+Z)" class="p-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-slate-300 disabled:opacity-40 transition" disabled>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>
+      </button>
+      <button id="btnRedo" title="Redo (Ctrl+Y)" class="p-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-slate-300 disabled:opacity-40 transition" disabled>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 10h-10a8 8 0 00-8 8v2m18-10l-6 6m6-6l-6-6"/></svg>
+      </button>
+
+      <div class="h-6 w-px bg-studio-700"></div>
+
+      <button id="btnClearMap" title="Clear Map" class="px-2.5 py-1.5 rounded-lg bg-studio-800 hover:bg-rose-500/20 hover:text-rose-300 border border-studio-700 hover:border-rose-500/40 text-xs font-medium transition">Clear</button>
+      <button id="btnSaveJson" title="Save Map JSON" class="px-2.5 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 border border-studio-700 text-xs font-medium transition">Save</button>
+      <button id="btnLoadJson" title="Load Map JSON" class="px-2.5 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 border border-studio-700 text-xs font-medium transition">Load</button>
+      <button id="btnExportPng" title="Export Map PNG" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-semibold transition">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        <span class="hidden sm:inline">Export PNG</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex flex-1 min-h-0 overflow-hidden">
+
+    <!-- Left Sidebar: Tileset Palette, Slicer & Render Options -->
+    <aside id="sidebar" class="w-72 md:w-80 shrink-0 bg-studio-900 border-r border-studio-700/80 flex flex-col min-h-0 overflow-y-auto z-10">
+
+      <!-- 1. Tileset Palette Section -->
+      <div class="flex flex-col shrink-0 border-b border-studio-700/80">
+        <div class="px-3 py-2 flex items-center justify-between bg-studio-850 border-b border-studio-700/50 sticky top-0 z-10">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-200">Tileset Palette</h2>
+            <span id="tileCountBadge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-studio-800 text-cyan-300">0</span>
+          </div>
+          <span id="sourceNameBadge" class="text-[10px] text-slate-400 truncate max-w-[100px]" title="Built-in Starter Tileset">Starter Demo</span>
+        </div>
+
+        <!-- Palette Filter Controls -->
+        <div class="px-3 py-2 bg-studio-900/95 border-b border-studio-700/40 flex items-center justify-between gap-2">
+          <label class="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+            <input id="chkHideEmpty" type="checkbox" checked class="rounded accent-cyan-500" />
+            Hide empty tiles
+          </label>
+          <div class="flex items-center gap-1.5">
+            <span class="text-[10px] text-slate-400">Size</span>
+            <input id="rngThumbSize" type="range" min="32" max="96" value="52" class="w-20 h-1.5" />
+          </div>
+        </div>
+
+        <!-- Separated Scroll Container & CSS Grid -->
+        <div class="palette-scroll-wrapper">
+          <div id="paletteGrid" class="palette-grid">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </div>
+
+      <!-- 2 & 3. Collapsible Config Panels -->
+      <div class="shrink-0 bg-studio-900">
+
+        <!-- 2. Render Options (v4 extension Isometric Angle & Fit Controls) -->
+        <details class="group border-b border-studio-700/70" open>
+          <summary class="px-3 py-2.5 flex items-center justify-between cursor-pointer bg-studio-850 hover:bg-studio-800 transition list-none">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+              <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-200">Render Options</h2>
+              <span class="text-[9px] font-mono px-1 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">v4</span>
+            </div>
+            <svg class="w-4 h-4 text-slate-400 group-open:rotate-180 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </summary>
+          <div class="p-3 space-y-3 text-xs">
+            <!-- Auto-Match Angle & Fit Button -->
+            <div class="space-y-1.5">
+              <button id="btnAutoMatch" class="w-full py-2 px-3 rounded-lg bg-gradient-to-r from-amber-500 via-cyan-500 to-emerald-500 hover:brightness-110 text-slate-950 text-xs font-bold shadow-md shadow-cyan-500/15 transition flex items-center justify-center gap-1.5 cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                Auto-Match Angle &amp; Fit
+              </button>
+              <p id="autoMatchReadout" class="text-[10px] font-mono text-slate-400 text-center min-h-[14px]">
+                Click to analyze active tileset geometry
+              </p>
+            </div>
+
+            <!-- Quick Angle Presets -->
+            <div class="space-y-1">
+              <span class="text-[10px] text-slate-400 uppercase font-semibold">Quick Angle Presets</span>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button data-angle-preset="26.57" class="angle-preset-btn py-1 px-2 rounded bg-studio-950 hover:bg-studio-800 border border-cyan-500/40 text-cyan-300 text-[11px] font-mono transition">2:1 (26.6°)</button>
+                <button data-angle-preset="30" class="angle-preset-btn py-1 px-2 rounded bg-studio-950 hover:bg-studio-800 border border-studio-700 text-slate-300 text-[11px] font-mono transition">True Iso (30°)</button>
+                <button data-angle-preset="20" class="angle-preset-btn py-1 px-2 rounded bg-studio-950 hover:bg-studio-800 border border-studio-700 text-slate-300 text-[11px] font-mono transition">Flat (20°)</button>
+                <button data-angle-preset="35" class="angle-preset-btn py-1 px-2 rounded bg-studio-950 hover:bg-studio-800 border border-studio-700 text-slate-300 text-[11px] font-mono transition">Steep (35°)</button>
+              </div>
+            </div>
+
+            <!-- Manual Isometric Angle -->
+            <div class="space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] text-slate-400 uppercase">Isometric Angle (°)</span>
+                <input id="numIsoAngle" type="number" min="15" max="45" step="0.1" value="26.6" class="w-16 px-1.5 py-0.5 rounded bg-studio-950 border border-studio-700 text-cyan-300 font-mono text-[11px] text-right focus:border-cyan-500 focus:outline-none" />
+              </div>
+              <input id="rngIsoAngle" type="range" min="15" max="45" step="0.1" value="26.6" class="w-full h-1.5" />
+            </div>
+
+            <!-- Sprite Scale (%) -->
+            <div class="space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] text-slate-400 uppercase">Sprite Scale (%)</span>
+                <input id="numSpriteScale" type="number" min="50" max="200" step="1" value="100" class="w-16 px-1.5 py-0.5 rounded bg-studio-950 border border-studio-700 text-emerald-300 font-mono text-[11px] text-right focus:border-cyan-500 focus:outline-none" />
+              </div>
+              <input id="rngSpriteScale" type="range" min="50" max="200" step="1" value="100" class="w-full h-1.5" />
+            </div>
+
+            <!-- Tile Gap / Spacing Adjust (px) -->
+            <div class="space-y-1">
+              <div class="flex justify-between">
+                <span class="text-[10px] text-slate-400 uppercase">Tile Gap / Spacing Adjust</span>
+                <span id="lblTileGap" class="text-[10px] font-mono text-amber-300">0 px</span>
+              </div>
+              <input id="rngTileGap" type="range" min="-40" max="40" step="1" value="0" class="w-full h-1.5" />
+            </div>
+
+            <!-- Vertical Offset Y (px) -->
+            <div class="space-y-1">
+              <div class="flex justify-between">
+                <span class="text-[10px] text-slate-400 uppercase">Vertical Offset Y</span>
+                <span id="lblAnchorY" class="text-[10px] font-mono text-cyan-300">0 px</span>
+              </div>
+              <input id="optAnchorY" type="range" min="-100" max="100" step="1" value="0" class="w-full h-1.5" />
+            </div>
+
+            <!-- Base Draw Size -->
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Base Width</span>
+                <input id="optDrawW" type="number" min="32" max="256" value="96" class="px-2 py-1 rounded bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Base Height</span>
+                <input id="optDrawH" type="number" min="16" max="256" value="64" class="px-2 py-1 rounded bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+            </div>
+
+            <!-- Toggles -->
+            <div class="space-y-1.5 pt-1">
+              <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-[11px] text-slate-300">Show Grid Lines</span>
+                <input id="chkShowGrid" type="checkbox" checked class="rounded accent-cyan-500" />
+              </label>
+              <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-[11px] text-slate-300">Show Coordinates</span>
+                <input id="chkShowCoords" type="checkbox" class="rounded accent-cyan-500" />
+              </label>
+              <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-[11px] text-slate-300">Pixel Art Crisp</span>
+                <input id="chkPixelArt" type="checkbox" class="rounded accent-cyan-500" />
+              </label>
+            </div>
+
+            <button id="btnResetRender" class="w-full py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 border border-studio-700 text-slate-300 text-[11px] font-medium transition">
+              Reset Render Defaults
+            </button>
+          </div>
+        </details>
+
+        <!-- 3. Slicer Configuration -->
+        <details class="group">
+          <summary class="px-3 py-2.5 flex items-center justify-between cursor-pointer bg-studio-850 hover:bg-studio-800 transition list-none">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-200">Slicer Configuration</h2>
+            </div>
+            <svg class="w-4 h-4 text-slate-400 group-open:rotate-180 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </summary>
+          <div class="p-3 space-y-2.5 text-xs">
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Columns</span>
+                <input id="sliceCols" type="number" min="1" max="64" value="11" class="px-2 py-1 rounded bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Rows</span>
+                <input id="sliceRows" type="number" min="1" max="64" value="15" class="px-2 py-1 rounded bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Offset X (px)</span>
+                <input id="sliceOffsetX" type="number" min="0" max="500" value="0" class="px-2 py-1 rounded bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Offset Y (px)</span>
+                <input id="sliceOffsetY" type="number" min="0" max="500" value="0" class="px-2 py-1 rounded bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Spacing X (px)</span>
+                <input id="sliceSpaceX" type="number" min="0" max="200" value="0" class="px-2 py-1 rounded bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Spacing Y (px)</span>
+                <input id="sliceSpaceY" type="number" min="0" max="200" value="0" class="px-2 py-1 rounded bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+            </div>
+
+            <label class="flex flex-col gap-1">
+              <span class="text-[10px] text-slate-400 uppercase">Tile Margin (px)</span>
+              <input id="sliceMargin" type="number" min="0" max="64" value="0" class="px-2 py-1 rounded bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+            </label>
+
+            <!-- Chroma Key -->
+            <div class="p-2 rounded-lg bg-studio-950/80 border border-studio-700/60 space-y-2">
+              <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-[11px] text-slate-200 font-medium">Remove Black BG (Chroma Key)</span>
+                <input id="chkChromaKey" type="checkbox" class="rounded accent-emerald-500" />
+              </label>
+              <div class="flex items-center gap-2">
+                <span class="text-[10px] text-slate-400 shrink-0">Tolerance</span>
+                <input id="rngChromaTol" type="range" min="1" max="80" value="18" class="flex-1 h-1.5" />
+                <span id="lblChromaTol" class="text-[10px] font-mono text-emerald-300 w-6 text-right">18</span>
+              </div>
+            </div>
+
+            <button id="btnSlicePreview" class="w-full py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 border border-cyan-500/40 text-cyan-300 text-xs font-semibold transition flex items-center justify-center gap-1.5">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+              Slice Preview Modal
+            </button>
+          </div>
+        </details>
+      </div>
+    </aside>
+
+    <!-- Center Canvas Area -->
+    <main id="canvasContainer" class="relative flex-1 min-w-0 bg-studio-950 overflow-hidden">
+      <canvas id="isoCanvas" class="w-full h-full cursor-crosshair"></canvas>
+
+      <!-- Drag & Drop Hint Overlay -->
+      <div id="dropOverlay" class="pointer-events-none hidden absolute inset-0 bg-emerald-950/60 backdrop-blur-sm flex flex-col items-center justify-center z-30 border-4 border-dashed border-emerald-400 m-3 rounded-2xl">
+        <svg class="w-12 h-12 text-emerald-300 mb-2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+        <p class="text-lg font-bold text-white">Drop your tileset image here</p>
+        <p class="text-xs text-emerald-200">Supports PNG, JPG, WebP</p>
+      </div>
+
+      <!-- Camera Reset Floating Button -->
+      <div class="absolute top-3 right-3 flex items-center gap-1.5 z-10">
+        <button id="btnZoomOut" title="Zoom Out" class="w-8 h-8 rounded-lg bg-studio-900/90 hover:bg-studio-800 border border-studio-700 text-slate-200 font-bold shadow-lg">-</button>
+        <button id="btnResetView" title="Center Camera" class="px-2.5 h-8 rounded-lg bg-studio-900/90 hover:bg-studio-800 border border-studio-700 text-xs font-mono text-cyan-300 shadow-lg">Center</button>
+        <button id="btnZoomIn" title="Zoom In" class="w-8 h-8 rounded-lg bg-studio-900/90 hover:bg-studio-800 border border-studio-700 text-slate-200 font-bold shadow-lg">+</button>
+      </div>
+
+      <!-- Compact Floating Bottom Toolbar: Layer & Elevation -->
+      <div class="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 px-4 py-2 rounded-2xl bg-studio-900/95 border border-studio-700/90 shadow-2xl backdrop-blur-md">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Layer</span>
+          <div class="flex bg-studio-950 p-0.5 rounded-lg border border-studio-700/70">
+            <button id="btnLayerGround" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition">Ground</button>
+            <button id="btnLayerOverlay" class="px-2.5 py-1 rounded-md text-xs font-semibold text-slate-400 hover:text-white border border-transparent transition">Overlay</button>
+          </div>
+        </div>
+        <div class="h-5 w-px bg-studio-700"></div>
+        <div class="flex items-center gap-2">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Elev</span>
+          <button id="btnElevDown" class="w-6 h-6 rounded bg-studio-800 hover:bg-studio-700 text-slate-200 text-xs font-bold border border-studio-700">-</button>
+          <span id="lblElevation" class="w-6 text-center text-xs font-mono font-bold text-emerald-300">0</span>
+          <button id="btnElevUp" class="w-6 h-6 rounded bg-studio-800 hover:bg-studio-700 text-slate-200 text-xs font-bold border border-studio-700">+</button>
+        </div>
+      </div>
+
+      <!-- Subtle Toast Notification -->
+      <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-300 absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-studio-900/95 border border-cyan-500/50 text-xs text-cyan-200 shadow-lg z-30">
+        Ready
+      </div>
+    </main>
+  </div>
+
+  <!-- Bottom Status Bar -->
+  <footer class="h-7 shrink-0 bg-studio-900 border-t border-studio-700/80 px-3 flex items-center justify-between text-[11px] font-mono text-slate-400 z-20">
+    <div class="flex items-center gap-3 sm:gap-4">
+      <span>Grid: <strong id="statusCoord" class="text-cyan-300">(-, -)</strong></span>
+      <span>Tile: <strong id="statusTile" class="text-emerald-300">#0</strong></span>
+      <span>Layer: <strong id="statusLayer" class="text-slate-200">Ground</strong></span>
+      <span class="hidden sm:inline">Elev: <strong id="statusElev" class="text-amber-300">0</strong></span>
+      <span class="hidden sm:inline">Iso: <strong id="statusAngle" class="text-cyan-300">26.6°</strong></span>
+    </div>
+    <div class="flex items-center gap-4">
+      <span class="hidden lg:inline text-slate-500">L-Click: Paint • R-Click: Erase • Space/M-Click: Pan • Wheel: Zoom</span>
+      <span>Zoom: <strong id="statusZoom" class="text-white">100%</strong></span>
+    </div>
+  </footer>
+
+  <!-- Manual Slicer & Slice Preview Modal -->
+  <div id="sliceModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-studio-900 border border-studio-700 rounded-2xl shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden">
+      <!-- Modal Header -->
+      <div class="px-4 py-3 border-b border-studio-700 flex items-center justify-between gap-3 bg-studio-850 shrink-0">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+            Manual Slicer &amp; Slice Preview
+          </h3>
+          <p class="text-[11px] text-slate-400">Adjust pixel dimensions to align red bounding boxes with your isometric tiles, then apply and clean empty tiles.</p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Zoom Controls -->
+          <div class="hidden sm:flex items-center gap-1 bg-studio-950/80 p-1 rounded-lg border border-studio-700/80">
+            <button data-modal-zoom="fit" class="modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-cyan-300 bg-cyan-500/15 border border-cyan-500/40 transition">Fit</button>
+            <button data-modal-zoom="0.25" class="modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-slate-400 hover:text-white border border-transparent transition">25%</button>
+            <button data-modal-zoom="0.5" class="modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-slate-400 hover:text-white border border-transparent transition">50%</button>
+            <button data-modal-zoom="1" class="modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-slate-400 hover:text-white border border-transparent transition">100%</button>
+            <button data-modal-zoom="2" class="modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-slate-400 hover:text-white border border-transparent transition">200%</button>
+          </div>
+          <button id="btnCloseSliceModal" class="px-3 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-xs font-semibold text-slate-200 border border-studio-700 transition">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Modal Body: Side Panel + Live Canvas -->
+      <div class="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+        <!-- Manual Slicer Control Panel -->
+        <aside class="w-full md:w-72 shrink-0 bg-studio-900 border-b md:border-b-0 md:border-r border-studio-700/80 p-4 overflow-y-auto space-y-4">
+          <div class="space-y-3">
+            <h4 class="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">Cell Dimensions &amp; Offsets</h4>
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Offset X (px)</span>
+                <input id="mSliceOffsetX" type="number" min="0" step="1" value="0" class="px-2.5 py-1.5 rounded-lg bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Offset Y (px)</span>
+                <input id="mSliceOffsetY" type="number" min="0" step="1" value="0" class="px-2.5 py-1.5 rounded-lg bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Column Size (px)</span>
+                <input id="mSliceColSize" type="number" min="1" step="1" value="96" class="px-2.5 py-1.5 rounded-lg bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Row Size (px)</span>
+                <input id="mSliceRowSize" type="number" min="1" step="1" value="64" class="px-2.5 py-1.5 rounded-lg bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Spacing X (px)</span>
+                <input id="mSliceSpaceX" type="number" min="0" step="1" value="0" class="px-2.5 py-1.5 rounded-lg bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] text-slate-400 uppercase">Spacing Y (px)</span>
+                <input id="mSliceSpaceY" type="number" min="0" step="1" value="0" class="px-2.5 py-1.5 rounded-lg bg-studio-950 border border-studio-700 text-slate-100 font-mono focus:border-cyan-500 focus:outline-none" />
+              </label>
+            </div>
+          </div>
+
+          <div class="h-px bg-studio-700/70"></div>
+
+          <!-- Helper Toggles -->
+          <div class="space-y-2.5 text-xs">
+            <h4 class="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">Preview Helpers</h4>
+            <label class="flex items-center justify-between gap-2 p-2 rounded-lg bg-studio-950/70 border border-studio-700/60 cursor-pointer">
+              <span class="text-[11px] text-slate-200">Preview Chroma Key</span>
+              <input id="mChkChromaKey" type="checkbox" class="rounded accent-emerald-500" />
+            </label>
+            <label class="flex items-center justify-between gap-2 p-2 rounded-lg bg-studio-950/70 border border-studio-700/60 cursor-pointer">
+              <span class="text-[11px] text-slate-200">Highlight Empty Tiles</span>
+              <input id="mChkHighlightEmpty" type="checkbox" checked class="rounded accent-rose-500" />
+            </label>
+          </div>
+
+          <!-- Mobile Zoom Controls -->
+          <div class="flex sm:hidden flex-wrap gap-1 pt-1">
+            <button data-modal-zoom="fit" class="modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-cyan-300 bg-cyan-500/15 border border-cyan-500/40">Fit</button>
+            <button data-modal-zoom="0.25" class="modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-slate-400 border border-studio-700">25%</button>
+            <button data-modal-zoom="0.5" class="modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-slate-400 border border-studio-700">50%</button>
+            <button data-modal-zoom="1" class="modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-slate-400 border border-studio-700">100%</button>
+            <button data-modal-zoom="2" class="modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-slate-400 border border-studio-700">200%</button>
+          </div>
+
+          <div class="h-px bg-studio-700/70"></div>
+
+          <!-- Primary Apply Action -->
+          <div class="space-y-2">
+            <button id="btnApplySlicer" class="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 text-xs font-bold shadow-lg shadow-cyan-500/20 transition cursor-pointer">
+              Apply Slicer &amp; Clean Empty Tiles
+            </button>
+            <p class="text-[10px] text-slate-400 leading-relaxed">
+              Syncs settings back to the sidebar, removes empty/transparent cells from the palette, and updates the active tileset.
+            </p>
+          </div>
+        </aside>
+
+        <!-- Live Preview Canvas Viewport -->
+        <div id="slicePreviewViewport" class="flex-1 min-w-0 min-h-0 overflow-auto p-4 bg-checker flex items-start justify-center">
+          <canvas id="slicePreviewCanvas" class="max-w-none shadow-2xl border border-studio-700"></canvas>
+        </div>
+      </div>
+
+      <!-- Status Footer -->
+      <div class="px-4 py-2 border-t border-studio-700 bg-studio-950/90 text-[11px] font-mono text-slate-400 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-4">
+          <span id="sliceModalInfo">Image: 0 × 0 px</span>
+          <span id="sliceCellInfo" class="text-cyan-300">Cell: 0 × 0 px</span>
+          <span id="sliceGridCount" class="text-slate-200">Grid: 0 × 0</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <span>Valid: <strong id="sliceValidCount" class="text-emerald-400">0</strong></span>
+          <span>Empty: <strong id="sliceEmptyCount" class="text-rose-400">0</strong></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clear Confirmation Modal -->
+  <div id="clearModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-studio-900 border border-studio-700 rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4">
+      <h3 class="text-base font-bold text-white">Clear the entire map?</h3>
+      <p class="text-xs text-slate-400">This will remove all tiles on both Ground and Overlay layers. You can still Undo this action.</p>
+      <div class="flex justify-end gap-2">
+        <button id="btnCancelClear" class="px-3 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-xs font-medium text-slate-200">Cancel</button>
+        <button id="btnConfirmClear" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white">Clear Map</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Isometric playground v3 extension
+     * Single-file studio tileset tester & isometric map painter with
+     * manual & auto isometric angle fitting.
+     */
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // STATE & CONFIGURATION
+      // ============================================================
+      const DEFAULT_ANGLE = 26.57; // atan(0.5) = 2:1 classic isometric
+
+      const state = {
+        gridSize: 12,
+        tool: 'brush', // brush | eraser | eyedropper | fill | pan
+        layer: 'ground', // ground | overlay
+        elevation: 0,
+        selectedTileIndex: 0,
+
+        sourceImage: null,
+        sourceName: 'Starter Demo',
+        tiles: [], // { index, canvas, isEmpty }
+
+        slicer: {
+          cols: 11,
+          rows: 15,
+          offsetX: 0,
+          offsetY: 0,
+          spaceX: 0,
+          spaceY: 0,
+          margin: 0,
+          chromaKey: false,
+          chromaTol: 18,
+          hideEmpty: true,
+        },
+
+        render: {
+          drawW: 96,
+          drawH: 64,
+          isoAngle: DEFAULT_ANGLE, // degrees (15 - 45)
+          spriteScale: 100, // percentage (50 - 200)
+          tileGap: 0, // px adjustment (-40 to +40)
+          anchorY: 0, // vertical offset px (-100 to +100)
+          pixelArt: false,
+          showGrid: true,
+          showCoords: false,
+        },
+
+        map: {
+          ground: [],
+          overlay: [],
+        },
+
+        history: [],
+        redoStack: [],
+
+        cam: { x: 0, y: 0, zoom: 1 },
+
+        hover: { col: -1, row: -1 },
+        isDrawing: false,
+        isRightErasing: false,
+        isPanning: false,
+        spacePressed: false,
+        lastPointer: { x: 0, y: 0 },
+        lastPaintedKey: '',
+      };
+
+      const ELEV_STEP_PX = 12;
+
+      // ============================================================
+      // DOM ELEMENTS
+      // ============================================================
+      const dom = {
+        canvas: document.getElementById('isoCanvas'),
+        container: document.getElementById('canvasContainer'),
+        dropOverlay: document.getElementById('dropOverlay'),
+        tilesetInput: document.getElementById('tilesetFileInput'),
+        jsonInput: document.getElementById('jsonFileInput'),
+        paletteGrid: document.getElementById('paletteGrid'),
+        tileCountBadge: document.getElementById('tileCountBadge'),
+        sourceNameBadge: document.getElementById('sourceNameBadge'),
+        toast: document.getElementById('toast'),
+
+        // Status
+        statusCoord: document.getElementById('statusCoord'),
+        statusTile: document.getElementById('statusTile'),
+        statusLayer: document.getElementById('statusLayer'),
+        statusElev: document.getElementById('statusElev'),
+        statusAngle: document.getElementById('statusAngle'),
+        statusZoom: document.getElementById('statusZoom'),
+
+        // Controls
+        gridSizeSelect: document.getElementById('gridSizeSelect'),
+        btnUndo: document.getElementById('btnUndo'),
+        btnRedo: document.getElementById('btnRedo'),
+        chkHideEmpty: document.getElementById('chkHideEmpty'),
+        rngThumbSize: document.getElementById('rngThumbSize'),
+
+        // Slicer
+        sliceCols: document.getElementById('sliceCols'),
+        sliceRows: document.getElementById('sliceRows'),
+        sliceOffsetX: document.getElementById('sliceOffsetX'),
+        sliceOffsetY: document.getElementById('sliceOffsetY'),
+        sliceSpaceX: document.getElementById('sliceSpaceX'),
+        sliceSpaceY: document.getElementById('sliceSpaceY'),
+        sliceMargin: document.getElementById('sliceMargin'),
+        chkChromaKey: document.getElementById('chkChromaKey'),
+        rngChromaTol: document.getElementById('rngChromaTol'),
+        lblChromaTol: document.getElementById('lblChromaTol'),
+
+        // Render options (v3)
+        btnAutoMatch: document.getElementById('btnAutoMatch'),
+        autoMatchReadout: document.getElementById('autoMatchReadout'),
+        rngIsoAngle: document.getElementById('rngIsoAngle'),
+        numIsoAngle: document.getElementById('numIsoAngle'),
+        rngSpriteScale: document.getElementById('rngSpriteScale'),
+        numSpriteScale: document.getElementById('numSpriteScale'),
+        rngTileGap: document.getElementById('rngTileGap'),
+        lblTileGap: document.getElementById('lblTileGap'),
+        optDrawW: document.getElementById('optDrawW'),
+        optDrawH: document.getElementById('optDrawH'),
+        optAnchorY: document.getElementById('optAnchorY'),
+        lblAnchorY: document.getElementById('lblAnchorY'),
+        chkPixelArt: document.getElementById('chkPixelArt'),
+        chkShowGrid: document.getElementById('chkShowGrid'),
+        chkShowCoords: document.getElementById('chkShowCoords'),
+        btnResetRender: document.getElementById('btnResetRender'),
+
+        // Floating toolbar
+        btnLayerGround: document.getElementById('btnLayerGround'),
+        btnLayerOverlay: document.getElementById('btnLayerOverlay'),
+        lblElevation: document.getElementById('lblElevation'),
+
+        // Modals
+        sliceModal: document.getElementById('sliceModal'),
+        slicePreviewViewport: document.getElementById('slicePreviewViewport'),
+        slicePreviewCanvas: document.getElementById('slicePreviewCanvas'),
+        sliceModalInfo: document.getElementById('sliceModalInfo'),
+        sliceCellInfo: document.getElementById('sliceCellInfo'),
+        sliceGridCount: document.getElementById('sliceGridCount'),
+        sliceValidCount: document.getElementById('sliceValidCount'),
+        sliceEmptyCount: document.getElementById('sliceEmptyCount'),
+        mSliceOffsetX: document.getElementById('mSliceOffsetX'),
+        mSliceOffsetY: document.getElementById('mSliceOffsetY'),
+        mSliceColSize: document.getElementById('mSliceColSize'),
+        mSliceRowSize: document.getElementById('mSliceRowSize'),
+        mSliceSpaceX: document.getElementById('mSliceSpaceX'),
+        mSliceSpaceY: document.getElementById('mSliceSpaceY'),
+        mChkChromaKey: document.getElementById('mChkChromaKey'),
+        mChkHighlightEmpty: document.getElementById('mChkHighlightEmpty'),
+        clearModal: document.getElementById('clearModal'),
+      };
+
+      const ctx = dom.canvas.getContext('2d');
+      let toastTimer = null;
+
+      function showToast(msg) {
+        dom.toast.textContent = msg;
+        dom.toast.style.opacity = '1';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          dom.toast.style.opacity = '0';
+        }, 2600);
+      }
+
+      // ============================================================
+      // v3 EXTENSION: AUTO-MATCH ANGLE & FIT
+      // ============================================================
+      function updatePresetButtonHighlights() {
+        document.querySelectorAll('.angle-preset-btn').forEach(btn => {
+          const preset = Number(btn.dataset.anglePreset);
+          const isMatch = Math.abs(state.render.isoAngle - preset) < 0.25;
+          btn.className = isMatch
+            ? 'angle-preset-btn py-1 px-2 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/50 text-cyan-300 text-[11px] font-mono transition'
+            : 'angle-preset-btn py-1 px-2 rounded bg-studio-950 hover:bg-studio-800 border border-studio-700 text-slate-300 text-[11px] font-mono transition';
+        });
+      }
+
+      function syncRenderInputs() {
+        dom.rngIsoAngle.value = state.render.isoAngle.toFixed(1);
+        dom.numIsoAngle.value = state.render.isoAngle.toFixed(1);
+        dom.rngSpriteScale.value = Math.round(state.render.spriteScale);
+        dom.numSpriteScale.value = Math.round(state.render.spriteScale);
+        dom.rngTileGap.value = Math.round(state.render.tileGap);
+        dom.lblTileGap.textContent = `${Math.round(state.render.tileGap)} px`;
+        dom.optAnchorY.value = Math.round(state.render.anchorY);
+        dom.lblAnchorY.textContent = `${Math.round(state.render.anchorY)} px`;
+        dom.optDrawW.value = Math.round(state.render.drawW);
+        dom.optDrawH.value = Math.round(state.render.drawH);
+        updatePresetButtonHighlights();
+        updateStatusBar();
+      }
+
+      function autoMatchAngleAndFit() {
+        // Pick active tile if non-empty, otherwise first non-empty tile
+        let target = state.tiles[state.selectedTileIndex];
+        if (!target || target.isEmpty) {
+          target = state.tiles.find(t => !t.isEmpty);
+        }
+        if (!target) {
+          showToast('No non-empty tiles available to analyze.');
+          return;
+        }
+
+        const c = target.canvas;
+        const w = c.width;
+        const h = c.height;
+        const tctx = c.getContext('2d', { willReadFrequently: true });
+        let data;
+        try {
+          data = tctx.getImageData(0, 0, w, h).data;
+        } catch (e) {
+          showToast('Unable to read tile pixels for auto-match.');
+          return;
+        }
+
+        // Find opaque bounding box
+        let minX = w, maxX = -1, minY = h, maxY = -1;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const a = data[(y * w + x) * 4 + 3];
+            if (a > 24) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+
+        if (maxX <= minX || maxY <= minY) {
+          showToast('Tile appears transparent—enable Chroma Key if it has a black background.');
+          return;
+        }
+
+        const opaqueW = maxX - minX + 1;
+        const opaqueH = maxY - minY + 1;
+
+        // Estimate the widest row inside the opaque sprite (the diamond's horizontal equator)
+        let equatorY = minY;
+        let maxRowWidth = 0;
+        for (let y = minY; y <= maxY; y++) {
+          let rowMin = w, rowMax = -1;
+          for (let x = minX; x <= maxX; x++) {
+            if (data[(y * w + x) * 4 + 3] > 24) {
+              if (x < rowMin) rowMin = x;
+              if (x > rowMax) rowMax = x;
+            }
+          }
+          const rw = rowMax >= rowMin ? rowMax - rowMin + 1 : 0;
+          if (rw > maxRowWidth) {
+            maxRowWidth = rw;
+            equatorY = y;
+          }
+        }
+
+        // Top half of the diamond goes from minY to equatorY
+        const halfDiamondH = Math.max(1, equatorY - minY);
+        const estimatedDiamondH = halfDiamondH * 2;
+        const diamondW = Math.max(1, maxRowWidth);
+
+        // Aspect ratio & isometric angle
+        const ratio = Math.min(1, Math.max(0.26, estimatedDiamondH / diamondW));
+        const detectedAngle = Math.min(45, Math.max(15, (Math.atan(ratio) * 180) / Math.PI));
+
+        // Scale sprite so its opaque width locks tightly onto the grid diamond width
+        const requiredScale = Math.min(200, Math.max(50, (w / opaqueW) * 100));
+
+        // Align opaque top (minY) with the top vertex of the grid diamond
+        const drawH = state.render.drawH * (requiredScale / 100);
+        const topPadRatio = minY / h;
+        const verticalOffset = Math.round(-(topPadRatio * drawH));
+
+        state.render.isoAngle = Number(detectedAngle.toFixed(1));
+        state.render.spriteScale = Math.round(requiredScale);
+        state.render.tileGap = 0;
+        state.render.anchorY = Math.max(-100, Math.min(100, verticalOffset));
+
+        // Also update base drawH to preserve tile aspect ratio
+        state.render.drawH = Math.max(16, Math.min(256, Math.round(state.render.drawW * (h / w))));
+
+        syncRenderInputs();
+        dom.autoMatchReadout.textContent = `Ratio ${(diamondW / estimatedDiamondH).toFixed(2)}:1 • ${state.render.isoAngle.toFixed(1)}° • Scale ${state.render.spriteScale}%`;
+        render();
+        showToast(`Auto-Matched: ${state.render.isoAngle.toFixed(1)}°, Scale ${state.render.spriteScale}%`);
+      }
+
+      // ============================================================
+      // MANUAL SLICER & SLICE PREVIEW MODAL
+      // ============================================================
+      let modalZoomMode = 'fit';
+
+      function getModalSlicerValues() {
+        return {
+          offsetX: Math.max(0, Math.round(Number(dom.mSliceOffsetX.value) || 0)),
+          offsetY: Math.max(0, Math.round(Number(dom.mSliceOffsetY.value) || 0)),
+          colSize: Math.max(1, Math.round(Number(dom.mSliceColSize.value) || 1)),
+          rowSize: Math.max(1, Math.round(Number(dom.mSliceRowSize.value) || 1)),
+          spaceX: Math.max(0, Math.round(Number(dom.mSliceSpaceX.value) || 0)),
+          spaceY: Math.max(0, Math.round(Number(dom.mSliceSpaceY.value) || 0)),
+          chromaKey: dom.mChkChromaKey.checked,
+          highlightEmpty: dom.mChkHighlightEmpty.checked,
+        };
+      }
+
+      function applyModalZoom() {
+        const img = state.sourceImage;
+        if (!img) return;
+        const pc = dom.slicePreviewCanvas;
+        if (modalZoomMode === 'fit') {
+          const vp = dom.slicePreviewViewport.getBoundingClientRect();
+          const availW = Math.max(120, vp.width - 36);
+          const availH = Math.max(120, vp.height - 36);
+          const scale = Math.min(availW / img.naturalWidth, availH / img.naturalHeight, 1);
+          pc.style.width = `${Math.round(img.naturalWidth * scale)}px`;
+          pc.style.height = `${Math.round(img.naturalHeight * scale)}px`;
+        } else {
+          const z = Number(modalZoomMode) || 1;
+          pc.style.width = `${Math.round(img.naturalWidth * z)}px`;
+          pc.style.height = `${Math.round(img.naturalHeight * z)}px`;
+        }
+      }
+
+      function updateSlicePreview() {
+        const img = state.sourceImage;
+        if (!img) return;
+
+        const { offsetX, offsetY, colSize, rowSize, spaceX, spaceY, chromaKey, highlightEmpty } = getModalSlicerValues();
+        const tol = state.slicer.chromaTol;
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const pc = dom.slicePreviewCanvas;
+        pc.width = w;
+        pc.height = h;
+        const pctx = pc.getContext('2d', { willReadFrequently: true });
+
+        pctx.clearRect(0, 0, w, h);
+        pctx.drawImage(img, 0, 0);
+
+        let imgData = null;
+        try {
+          imgData = pctx.getImageData(0, 0, w, h);
+          if (chromaKey) {
+            const d = imgData.data;
+            for (let i = 0; i < d.length; i += 4) {
+              if (d[i + 3] > 0 && d[i] <= tol && d[i + 1] <= tol && d[i + 2] <= tol) {
+                d[i + 3] = 0;
+              }
+            }
+            pctx.putImageData(imgData, 0, 0);
+          }
+        } catch (e) {
+          imgData = null;
+        }
+
+        const cols = offsetX < w ? Math.max(0, Math.floor((w - offsetX + spaceX) / (colSize + spaceX))) : 0;
+        const rows = offsetY < h ? Math.max(0, Math.floor((h - offsetY + spaceY) / (rowSize + spaceY))) : 0;
+
+        if (spaceX > 0 || spaceY > 0) {
+          pctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
+          if (spaceX > 0) {
+            for (let c = 0; c < cols - 1; c++) {
+              pctx.fillRect(offsetX + c * (colSize + spaceX) + colSize, 0, spaceX, h);
+            }
+          }
+          if (spaceY > 0) {
+            for (let r = 0; r < rows - 1; r++) {
+              pctx.fillRect(0, offsetY + r * (rowSize + spaceY) + rowSize, w, spaceY);
+            }
+          }
+        }
+
+        let validCount = 0;
+        let emptyCount = 0;
+        const lineW = Math.max(1, Math.round(Math.min(w, h) / 700));
+
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const sx = offsetX + c * (colSize + spaceX);
+            const sy = offsetY + r * (rowSize + spaceY);
+
+            let isEmpty = false;
+            if (imgData) {
+              const d = imgData.data;
+              let nonTransparent = 0;
+              const minPixels = Math.max(4, Math.floor(colSize * rowSize * 0.004));
+              const step = Math.max(1, Math.floor(Math.min(colSize, rowSize) / 28));
+              outer: for (let py = sy; py < Math.min(h, sy + rowSize); py += step) {
+                for (let px = sx; px < Math.min(w, sx + colSize); px += step) {
+                  if (d[(py * w + px) * 4 + 3] > 12) {
+                    nonTransparent += step * step;
+                    if (nonTransparent >= minPixels) break outer;
+                  }
+                }
+              }
+              isEmpty = nonTransparent < minPixels;
+            }
+
+            if (isEmpty) {
+              emptyCount++;
+              if (highlightEmpty) {
+                pctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+                pctx.fillRect(sx, sy, colSize, rowSize);
+              }
+            } else {
+              validCount++;
+            }
+
+            pctx.strokeStyle = isEmpty && highlightEmpty ? 'rgba(244, 63, 94, 0.4)' : 'rgba(244, 63, 94, 0.95)';
+            pctx.lineWidth = lineW;
+            pctx.strokeRect(sx + 0.5, sy + 0.5, colSize - 1, rowSize - 1);
+          }
+        }
+
+        dom.sliceModalInfo.textContent = `Image: ${w} × ${h} px`;
+        dom.sliceCellInfo.textContent = `Cell: ${colSize} × ${rowSize} px`;
+        dom.sliceGridCount.textContent = `Grid: ${cols} × ${rows}`;
+        dom.sliceValidCount.textContent = validCount;
+        dom.sliceEmptyCount.textContent = emptyCount;
+
+        applyModalZoom();
+      }
+
+      function applyManualSlicer() {
+        const img = state.sourceImage;
+        if (!img) return;
+        const { offsetX, offsetY, colSize, rowSize, spaceX, spaceY, chromaKey } = getModalSlicerValues();
+        const tol = state.slicer.chromaTol;
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+
+        const cols = offsetX < w ? Math.max(1, Math.floor((w - offsetX + spaceX) / (colSize + spaceX))) : 1;
+        const rows = offsetY < h ? Math.max(1, Math.floor((h - offsetY + spaceY) / (rowSize + spaceY))) : 1;
+
+        state.slicer.cols = cols;
+        state.slicer.rows = rows;
+        state.slicer.offsetX = offsetX;
+        state.slicer.offsetY = offsetY;
+        state.slicer.spaceX = spaceX;
+        state.slicer.spaceY = spaceY;
+        state.slicer.margin = 0;
+        state.slicer.chromaKey = chromaKey;
+
+        dom.sliceCols.value = cols;
+        dom.sliceRows.value = rows;
+        dom.sliceOffsetX.value = offsetX;
+        dom.sliceOffsetY.value = offsetY;
+        dom.sliceSpaceX.value = spaceX;
+        dom.sliceSpaceY.value = spaceY;
+        dom.sliceMargin.value = 0;
+        dom.chkChromaKey.checked = chromaKey;
+
+        const cleanedTiles = [];
+        let emptyRemoved = 0;
+
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const sx = offsetX + c * (colSize + spaceX);
+            const sy = offsetY + r * (rowSize + spaceY);
+
+            const tc = document.createElement('canvas');
+            tc.width = colSize;
+            tc.height = rowSize;
+            const tctx = tc.getContext('2d', { willReadFrequently: true });
+            tctx.drawImage(img, sx, sy, colSize, rowSize, 0, 0, colSize, rowSize);
+
+            let isEmpty = true;
+            try {
+              const imgData = tctx.getImageData(0, 0, colSize, rowSize);
+              const d = imgData.data;
+              let nonTransparentPixels = 0;
+
+              for (let i = 0; i < d.length; i += 4) {
+                const pr = d[i], pg = d[i + 1], pb = d[i + 2], pa = d[i + 3];
+                if (chromaKey && pa > 0 && pr <= tol && pg <= tol && pb <= tol) {
+                  d[i + 3] = 0;
+                } else if (d[i + 3] > 12) {
+                  nonTransparentPixels++;
+                }
+              }
+              if (chromaKey) tctx.putImageData(imgData, 0, 0);
+              isEmpty = nonTransparentPixels < Math.max(4, Math.floor(colSize * rowSize * 0.004));
+            } catch (e) {
+              isEmpty = false;
+            }
+
+            if (isEmpty) {
+              emptyRemoved++;
+            } else {
+              cleanedTiles.push({ index: cleanedTiles.length, canvas: tc, isEmpty: false });
+            }
+          }
+        }
+
+        state.tiles = cleanedTiles;
+        state.selectedTileIndex = 0;
+        dom.sliceModal.classList.add('hidden');
+        renderPalette();
+        updateStatusBar();
+        render();
+        showToast(`Applied slicer: ${cleanedTiles.length} tiles kept, ${emptyRemoved} empty cleaned`);
+      }
+
+      function openSlicePreview() {
+        const img = state.sourceImage;
+        if (!img) return;
+        const { cols, rows, offsetX, offsetY, spaceX, spaceY, chromaKey } = state.slicer;
+        const usableW = Math.max(1, img.naturalWidth - offsetX * 2 - spaceX * Math.max(0, cols - 1));
+        const usableH = Math.max(1, img.naturalHeight - offsetY * 2 - spaceY * Math.max(0, rows - 1));
+        const colSize = Math.max(1, Math.floor(usableW / Math.max(1, cols)));
+        const rowSize = Math.max(1, Math.floor(usableH / Math.max(1, rows)));
+
+        dom.mSliceOffsetX.value = offsetX;
+        dom.mSliceOffsetY.value = offsetY;
+        dom.mSliceColSize.value = colSize;
+        dom.mSliceRowSize.value = rowSize;
+        dom.mSliceSpaceX.value = spaceX;
+        dom.mSliceSpaceY.value = spaceY;
+        dom.mChkChromaKey.checked = chromaKey;
+
+        dom.sliceModal.classList.remove('hidden');
+        updateSlicePreview();
+      }
+
+      // ============================================================
+      // MAP DATA & HISTORY
+      // ============================================================
+      function createEmptyLayer(size) {
+        return Array.from({ length: size }, () => Array(size).fill(null));
+      }
+
+      function initMap(size) {
+        state.gridSize = size;
+        state.map.ground = createEmptyLayer(size);
+        state.map.overlay = createEmptyLayer(size);
+        state.history = [];
+        state.redoStack = [];
+        updateUndoRedoUI();
+      }
+
+      function cloneMap() {
+        return {
+          ground: state.map.ground.map(row => row.map(cell => (cell ? { ...cell } : null))),
+          overlay: state.map.overlay.map(row => row.map(cell => (cell ? { ...cell } : null))),
+        };
+      }
+
+      function pushHistory() {
+        state.history.push(cloneMap());
+        if (state.history.length > 40) state.history.shift();
+        state.redoStack = [];
+        updateUndoRedoUI();
+      }
+
+      function updateUndoRedoUI() {
+        dom.btnUndo.disabled = state.history.length === 0;
+        dom.btnRedo.disabled = state.redoStack.length === 0;
+      }
+
+      // ============================================================
+      // PROCEDURAL STARTER TILESET GENERATOR
+      // ============================================================
+      function drawIsoBlock(tctx, x, y, w, h, thickness, topColor, leftColor, rightColor, decoFn) {
+        const hw = w / 2;
+        const hh = h / 2;
+        const cx = x + hw;
+        const cy = y + 4;
+
+        tctx.beginPath();
+        tctx.moveTo(cx, cy);
+        tctx.lineTo(cx + hw - 2, cy + hh - 1);
+        tctx.lineTo(cx, cy + h - 2);
+        tctx.lineTo(cx - hw + 2, cy + hh - 1);
+        tctx.closePath();
+        tctx.fillStyle = topColor;
+        tctx.fill();
+
+        tctx.beginPath();
+        tctx.moveTo(cx - hw + 2, cy + hh - 1);
+        tctx.lineTo(cx, cy + h - 2);
+        tctx.lineTo(cx, cy + h - 2 + thickness);
+        tctx.lineTo(cx - hw + 2, cy + hh - 1 + thickness);
+        tctx.closePath();
+        tctx.fillStyle = leftColor;
+        tctx.fill();
+
+        tctx.beginPath();
+        tctx.moveTo(cx, cy + h - 2);
+        tctx.lineTo(cx + hw - 2, cy + hh - 1);
+        tctx.lineTo(cx + hw - 2, cy + hh - 1 + thickness);
+        tctx.lineTo(cx, cy + h - 2 + thickness);
+        tctx.closePath();
+        tctx.fillStyle = rightColor;
+        tctx.fill();
+
+        if (decoFn) decoFn(tctx, cx, cy, hw, hh, h, thickness);
+      }
+
+      function generateStarterTileset() {
+        const tileW = 96;
+        const tileH = 64;
+        const cols = 4;
+        const rows = 2;
+        const off = document.createElement('canvas');
+        off.width = tileW * cols;
+        off.height = tileH * rows;
+        const tctx = off.getContext('2d');
+
+        // 0: Grass
+        drawIsoBlock(tctx, 0, 0, tileW, 46, 12, '#62b34f', '#4e913e', '#3c732f', (c, cx, cy, hw, hh) => {
+          c.fillStyle = '#7ad465';
+          c.beginPath(); c.arc(cx - 12, cy + hh - 4, 2, 0, Math.PI * 2); c.fill();
+          c.beginPath(); c.arc(cx + 10, cy + hh + 3, 2, 0, Math.PI * 2); c.fill();
+        });
+        // 1: Water
+        drawIsoBlock(tctx, tileW, 0, tileW, 46, 12, '#22b8cf', '#1598ad', '#0e7490', (c, cx, cy, hw, hh) => {
+          c.strokeStyle = 'rgba(255,255,255,0.45)';
+          c.lineWidth = 2;
+          c.beginPath();
+          c.moveTo(cx - 18, cy + hh - 2); c.lineTo(cx - 4, cy + hh + 5);
+          c.moveTo(cx + 6, cy + hh - 6); c.lineTo(cx + 20, cy + hh + 1);
+          c.stroke();
+        });
+        // 2: Dirt
+        drawIsoBlock(tctx, tileW * 2, 0, tileW, 46, 12, '#8c6244', '#6e4b33', '#523724');
+        // 3: Sand
+        drawIsoBlock(tctx, tileW * 3, 0, tileW, 46, 12, '#e3c678', '#c7aa5e', '#a38948', (c, cx, cy, hw, hh) => {
+          c.fillStyle = '#f2dc9b';
+          c.fillRect(cx - 10, cy + hh - 3, 3, 2);
+          c.fillRect(cx + 12, cy + hh + 2, 4, 2);
+        });
+        // 4: Cobblestone
+        drawIsoBlock(tctx, 0, tileH, tileW, 46, 12, '#94a3b8', '#64748b', '#475569', (c, cx, cy, hw, hh) => {
+          c.fillStyle = '#cbd5e1';
+          c.beginPath(); c.ellipse(cx - 10, cy + hh - 2, 7, 3.5, 0, 0, Math.PI * 2); c.fill();
+          c.beginPath(); c.ellipse(cx + 11, cy + hh + 2, 6, 3, 0, 0, Math.PI * 2); c.fill();
+          c.beginPath(); c.ellipse(cx + 1, cy + hh - 8, 5, 2.5, 0, 0, Math.PI * 2); c.fill();
+        });
+        // 5: Tilled Soil
+        drawIsoBlock(tctx, tileW, tileH, tileW, 46, 12, '#6b462e', '#4f3320', '#382316', (c, cx, cy, hw, hh) => {
+          c.strokeStyle = '#3d2517';
+          c.lineWidth = 3;
+          for (let i = -2; i <= 2; i++) {
+            const ox = i * 9;
+            c.beginPath();
+            c.moveTo(cx + ox - 12, cy + hh + i * 2 - 4);
+            c.lineTo(cx + ox + 12, cy + hh + i * 2 + 6);
+            c.stroke();
+          }
+        });
+        // 6: Flower Grass
+        drawIsoBlock(tctx, tileW * 2, tileH, tileW, 46, 12, '#5aa848', '#448236', '#336328', (c, cx, cy, hw, hh) => {
+          c.fillStyle = '#f87171'; c.beginPath(); c.arc(cx - 6, cy + hh - 2, 3.5, 0, Math.PI * 2); c.fill();
+          c.fillStyle = '#fef08a'; c.beginPath(); c.arc(cx + 8, cy + hh + 1, 3, 0, Math.PI * 2); c.fill();
+          c.fillStyle = '#ffffff'; c.beginPath(); c.arc(cx + 2, cy + hh - 8, 2.5, 0, Math.PI * 2); c.fill();
+        });
+        // 7: Wooden Bridge
+        {
+          const bx = tileW * 3;
+          const by = tileH;
+          const cx = bx + tileW / 2;
+          const cy = by + 26;
+          tctx.fillStyle = 'rgba(0,0,0,0.22)';
+          tctx.beginPath();
+          tctx.moveTo(cx, cy - 12); tctx.lineTo(cx + 34, cy + 4);
+          tctx.lineTo(cx, cy + 20); tctx.lineTo(cx - 34, cy + 4);
+          tctx.closePath();
+          tctx.fill();
+          for (let i = -3; i <= 3; i++) {
+            const px = cx + i * 6;
+            const py = cy + i * 3;
+            tctx.fillStyle = i % 2 === 0 ? '#b07d4f' : '#9c6b3f';
+            tctx.beginPath();
+            tctx.moveTo(px - 16, py - 8); tctx.lineTo(px + 12, py + 6);
+            tctx.lineTo(px + 8, py + 9); tctx.lineTo(px - 20, py - 5);
+            tctx.closePath();
+            tctx.fill();
+          }
+          tctx.strokeStyle = '#6e4726';
+          tctx.lineWidth = 3;
+          tctx.beginPath();
+          tctx.moveTo(cx - 32, cy - 14); tctx.lineTo(cx + 8, cy + 6);
+          tctx.moveTo(cx - 8, cy - 26); tctx.lineTo(cx + 32, cy - 6);
+          tctx.stroke();
+        }
+
+        const img = new Image();
+        img.onload = () => {
+          state.sourceImage = img;
+          state.sourceName = 'Starter Demo';
+          dom.sourceNameBadge.textContent = state.sourceName;
+
+          state.slicer.cols = cols;
+          state.slicer.rows = rows;
+          state.slicer.offsetX = 0;
+          state.slicer.offsetY = 0;
+          state.slicer.spaceX = 0;
+          state.slicer.spaceY = 0;
+          state.slicer.margin = 0;
+          dom.sliceCols.value = cols;
+          dom.sliceRows.value = rows;
+          dom.sliceOffsetX.value = 0;
+          dom.sliceOffsetY.value = 0;
+          dom.sliceSpaceX.value = 0;
+          dom.sliceSpaceY.value = 0;
+          dom.sliceMargin.value = 0;
+
+          sliceTileset();
+          populateDemoIsland();
+          centerCamera();
+          syncRenderInputs();
+          render();
+        };
+        img.src = off.toDataURL('image/png');
+      }
+
+      function populateDemoIsland() {
+        const g = state.map.ground;
+        const o = state.map.overlay;
+        const size = state.gridSize;
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            g[r][c] = { tileIndex: 1, elev: 0 };
+          }
+        }
+        const startR = 2, endR = 9, startC = 2, endC = 9;
+        for (let r = startR; r <= endR; r++) {
+          for (let c = startC; c <= endC; c++) {
+            if (r < size && c < size) {
+              if (r === 6 && c >= 1 && c <= 10) {
+                g[r][c] = { tileIndex: 1, elev: 0 };
+              } else if (r === startR || r === endR || c === startC || c === endC) {
+                g[r][c] = { tileIndex: 3, elev: 0 };
+              } else if (c >= 4 && c <= 5 && r >= 3 && r <= 5) {
+                g[r][c] = { tileIndex: 5, elev: 0 };
+              } else if (r === 4 && c >= 6 && c <= 8) {
+                g[r][c] = { tileIndex: 4, elev: 0 };
+              } else {
+                g[r][c] = { tileIndex: (r + c) % 7 === 0 ? 6 : 0, elev: 0 };
+              }
+            }
+          }
+        }
+        if (size > 6) {
+          o[6][5] = { tileIndex: 7, elev: 0 };
+          o[6][6] = { tileIndex: 7, elev: 0 };
+        }
+        state.selectedTileIndex = 0;
+        updateStatusBar();
+      }
+
+      // ============================================================
+      // TILESET SLICER
+      // ============================================================
+      function sliceTileset() {
+        const img = state.sourceImage;
+        if (!img) return;
+
+        const { cols, rows, offsetX, offsetY, spaceX, spaceY, margin, chromaKey, chromaTol } = state.slicer;
+        const usableW = Math.max(1, img.naturalWidth - offsetX * 2 - spaceX * Math.max(0, cols - 1));
+        const usableH = Math.max(1, img.naturalHeight - offsetY * 2 - spaceY * Math.max(0, rows - 1));
+        const cellW = Math.floor(usableW / Math.max(1, cols));
+        const cellH = Math.floor(usableH / Math.max(1, rows));
+
+        const newTiles = [];
+        let index = 0;
+
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const sx = offsetX + c * (cellW + spaceX) + margin;
+            const sy = offsetY + r * (cellH + spaceY) + margin;
+            const sw = Math.max(1, cellW - margin * 2);
+            const sh = Math.max(1, cellH - margin * 2);
+
+            const tc = document.createElement('canvas');
+            tc.width = sw;
+            tc.height = sh;
+            const tctx = tc.getContext('2d', { willReadFrequently: true });
+            tctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+
+            let isEmpty = true;
+            try {
+              const imgData = tctx.getImageData(0, 0, sw, sh);
+              const d = imgData.data;
+              let nonTransparentPixels = 0;
+
+              for (let i = 0; i < d.length; i += 4) {
+                const pr = d[i], pg = d[i + 1], pb = d[i + 2], pa = d[i + 3];
+                if (chromaKey && pa > 0 && pr <= chromaTol && pg <= chromaTol && pb <= chromaTol) {
+                  d[i + 3] = 0;
+                } else if (d[i + 3] > 12) {
+                  nonTransparentPixels++;
+                }
+              }
+              if (chromaKey) tctx.putImageData(imgData, 0, 0);
+              isEmpty = nonTransparentPixels < Math.max(4, (sw * sh) * 0.004);
+            } catch (e) {
+              isEmpty = false;
+            }
+
+            newTiles.push({ index, canvas: tc, isEmpty });
+            index++;
+          }
+        }
+
+        state.tiles = newTiles;
+        if (state.selectedTileIndex >= newTiles.length) state.selectedTileIndex = 0;
+        renderPalette();
+        render();
+      }
+
+      function renderPalette() {
+        dom.paletteGrid.innerHTML = '';
+        const hideEmpty = state.slicer.hideEmpty;
+        const size = Math.max(32, Math.min(96, Number(dom.rngThumbSize.value) || 52));
+        dom.paletteGrid.style.setProperty('--palette-tile-size', `${size}px`);
+
+        let visibleCount = 0;
+        state.tiles.forEach(tile => {
+          if (hideEmpty && tile.isEmpty) return;
+          visibleCount++;
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.title = `Tile #${tile.index}`;
+          const isSelected = tile.index === state.selectedTileIndex;
+          btn.className = `palette-tile-btn bg-checker border-2 transition ${
+            isSelected
+              ? 'border-cyan-400 ring-2 ring-cyan-500/40 shadow-md shadow-cyan-500/20'
+              : 'border-studio-700/80 hover:border-slate-400'
+          }`;
+
+          const thumb = document.createElement('canvas');
+          thumb.width = tile.canvas.width;
+          thumb.height = tile.canvas.height;
+          thumb.getContext('2d').drawImage(tile.canvas, 0, 0);
+          thumb.className = `palette-tile-thumb ${state.render.pixelArt ? 'pixelated' : ''}`;
+          btn.appendChild(thumb);
+
+          const badge = document.createElement('span');
+          badge.className = 'palette-tile-badge';
+          badge.textContent = tile.index;
+          btn.appendChild(badge);
+
+          btn.addEventListener('click', () => {
+            state.selectedTileIndex = tile.index;
+            if (state.tool === 'eraser' || state.tool === 'pan') setTool('brush');
+            renderPalette();
+            updateStatusBar();
+            render();
+          });
+
+          dom.paletteGrid.appendChild(btn);
+        });
+
+        dom.tileCountBadge.textContent = visibleCount;
+      }
+
+      // ============================================================
+      // ANGLE-AWARE ISOMETRIC MATH & RENDERING
+      // ============================================================
+      function getGridMetrics() {
+        const angleRad = (state.render.isoAngle * Math.PI) / 180;
+        const baseW = Math.max(16, state.render.drawW + state.render.tileGap);
+        const tileW = baseW;
+        const tileH = Math.max(8, baseW * Math.tan(angleRad));
+        return { tileW, tileH };
+      }
+
+      function screenToGrid(sx, sy) {
+        const { tileW, tileH } = getGridMetrics();
+        const elevShift = state.elevation * ELEV_STEP_PX;
+        const worldX = (sx - state.cam.x) / state.cam.zoom;
+        const worldY = (sy - state.cam.y) / state.cam.zoom + elevShift;
+        const col = Math.floor((worldX / (tileW / 2) + worldY / (tileH / 2)) / 2);
+        const row = Math.floor((worldY / (tileH / 2) - worldX / (tileW / 2)) / 2);
+        return { col, row };
+      }
+
+      function centerCamera() {
+        const rect = dom.container.getBoundingClientRect();
+        const { tileH } = getGridMetrics();
+        const mapHeight = state.gridSize * tileH;
+        state.cam.x = rect.width / 2;
+        state.cam.y = rect.height / 2 - (mapHeight / 2) * state.cam.zoom + 16;
+        updateStatusBar();
+      }
+
+      function resizeCanvas() {
+        const rect = dom.container.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        dom.canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        dom.canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        render();
+      }
+
+      function drawDiamond(targetCtx, cx, cy, tileW, tileH, stroke, fill, lineWidth = 1) {
+        targetCtx.beginPath();
+        targetCtx.moveTo(cx, cy);
+        targetCtx.lineTo(cx + tileW / 2, cy + tileH / 2);
+        targetCtx.lineTo(cx, cy + tileH);
+        targetCtx.lineTo(cx - tileW / 2, cy + tileH / 2);
+        targetCtx.closePath();
+        if (fill) {
+          targetCtx.fillStyle = fill;
+          targetCtx.fill();
+        }
+        if (stroke) {
+          targetCtx.strokeStyle = stroke;
+          targetCtx.lineWidth = lineWidth;
+          targetCtx.stroke();
+        }
+      }
+
+      function drawTileImage(targetCtx, tileIndex, x, y, w, h, anchorY, alpha = 1) {
+        const tile = state.tiles[tileIndex];
+        if (!tile) return;
+        targetCtx.save();
+        targetCtx.globalAlpha = alpha;
+        targetCtx.imageSmoothingEnabled = !state.render.pixelArt;
+        targetCtx.drawImage(tile.canvas, x - w / 2, y + anchorY, w, h);
+        targetCtx.restore();
+      }
+
+      function renderScene(targetCtx, viewW, viewH, options = {}) {
+        const isExport = !!options.isExport;
+        const camX = options.camX ?? state.cam.x;
+        const camY = options.camY ?? state.cam.y;
+        const zoom = options.zoom ?? state.cam.zoom;
+
+        const { tileW, tileH } = getGridMetrics();
+        const zw = tileW * zoom;
+        const zh = tileH * zoom;
+        const scaleFactor = state.render.spriteScale / 100;
+        const spriteW = state.render.drawW * scaleFactor * zoom;
+        const spriteH = state.render.drawH * scaleFactor * zoom;
+        const anchorY = state.render.anchorY * zoom;
+
+        targetCtx.clearRect(0, 0, viewW, viewH);
+
+        if (!isExport) {
+          const grad = targetCtx.createRadialGradient(viewW / 2, viewH / 2, 40, viewW / 2, viewH / 2, Math.max(viewW, viewH) * 0.7);
+          grad.addColorStop(0, '#111a2e');
+          grad.addColorStop(1, '#090d16');
+          targetCtx.fillStyle = grad;
+          targetCtx.fillRect(0, 0, viewW, viewH);
+        }
+
+        const size = state.gridSize;
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            const baseX = (c - r) * (tileW / 2) * zoom + camX;
+            const baseY = (c + r) * (tileH / 2) * zoom + camY;
+
+            if (!isExport && state.render.showGrid) {
+              drawDiamond(targetCtx, baseX, baseY, zw, zh, 'rgba(148, 163, 184, 0.2)', null, 1);
+            }
+
+            const gCell = state.map.ground[r]?.[c];
+            if (gCell) {
+              const gy = baseY - gCell.elev * ELEV_STEP_PX * zoom;
+              drawTileImage(targetCtx, gCell.tileIndex, baseX, gy, spriteW, spriteH, anchorY, 1);
+            }
+
+            const oCell = state.map.overlay[r]?.[c];
+            if (oCell) {
+              const oy = baseY - oCell.elev * ELEV_STEP_PX * zoom;
+              drawTileImage(targetCtx, oCell.tileIndex, baseX, oy, spriteW, spriteH, anchorY, 1);
+            }
+
+            if (!isExport && state.render.showCoords) {
+              targetCtx.fillStyle = 'rgba(226, 232, 240, 0.65)';
+              targetCtx.font = `${Math.max(8, Math.round(10 * zoom))}px "JetBrains Mono", monospace`;
+              targetCtx.textAlign = 'center';
+              targetCtx.textBaseline = 'middle';
+              targetCtx.fillText(`${c},${r}`, baseX, baseY + zh / 2);
+            }
+
+            if (!isExport && c === state.hover.col && r === state.hover.row) {
+              const hy = baseY - state.elevation * ELEV_STEP_PX * zoom;
+              if (state.tool === 'brush' || state.tool === 'fill') {
+                drawTileImage(targetCtx, state.selectedTileIndex, baseX, hy, spriteW, spriteH, anchorY, 0.6);
+                drawDiamond(targetCtx, baseX, hy, zw, zh, '#22d3ee', 'rgba(34, 211, 238, 0.12)', 2);
+              } else if (state.tool === 'eraser') {
+                drawDiamond(targetCtx, baseX, hy, zw, zh, '#fb7185', 'rgba(251, 113, 133, 0.2)', 2);
+              } else if (state.tool === 'eyedropper') {
+                drawDiamond(targetCtx, baseX, hy, zw, zh, '#34d399', 'rgba(52, 211, 153, 0.15)', 2);
+              }
+            }
+          }
+        }
+      }
+
+      function render() {
+        const rect = dom.container.getBoundingClientRect();
+        renderScene(ctx, rect.width, rect.height);
+      }
+
+      // ============================================================
+      // PAINTING TOOLS
+      // ============================================================
+      function inBounds(c, r) {
+        return c >= 0 && r >= 0 && c < state.gridSize && r < state.gridSize;
+      }
+
+      function applyToolAt(col, row, forceErase = false) {
+        if (!inBounds(col, row)) return;
+        const targetLayer = state.map[state.layer];
+
+        if (forceErase || state.tool === 'eraser') {
+          if (targetLayer[row][col] !== null) {
+            targetLayer[row][col] = null;
+            render();
+          }
+          return;
+        }
+
+        if (state.tool === 'eyedropper') {
+          const cell = state.map.overlay[row][col] || state.map.ground[row][col];
+          if (cell) {
+            state.selectedTileIndex = cell.tileIndex;
+            state.elevation = cell.elev;
+            dom.lblElevation.textContent = state.elevation;
+            renderPalette();
+            setTool('brush');
+            showToast(`Picked Tile #${cell.tileIndex}`);
+          }
+          return;
+        }
+
+        if (state.tool === 'fill') {
+          floodFill(col, row, state.selectedTileIndex, state.elevation);
+          render();
+          return;
+        }
+
+        if (state.tool === 'brush') {
+          targetLayer[row][col] = { tileIndex: state.selectedTileIndex, elev: state.elevation };
+          render();
+        }
+      }
+
+      function floodFill(startC, startR, newTileIndex, newElev) {
+        const layer = state.map[state.layer];
+        const orig = layer[startR][startC];
+        const origTile = orig ? orig.tileIndex : -1;
+        const origElev = orig ? orig.elev : 0;
+        if (origTile === newTileIndex && origElev === newElev) return;
+
+        const stack = [[startC, startR]];
+        const visited = new Set();
+        while (stack.length > 0) {
+          const [c, r] = stack.pop();
+          if (!inBounds(c, r)) continue;
+          const key = `${c},${r}`;
+          if (visited.has(key)) continue;
+          visited.add(key);
+
+          const cell = layer[r][c];
+          const ct = cell ? cell.tileIndex : -1;
+          const ce = cell ? cell.elev : 0;
+          if (ct !== origTile || ce !== origElev) continue;
+
+          layer[r][c] = { tileIndex: newTileIndex, elev: newElev };
+          stack.push([c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]);
+        }
+      }
+
+      function setTool(tool) {
+        state.tool = tool;
+        document.querySelectorAll('.tool-btn').forEach(btn => {
+          const active = btn.dataset.tool === tool;
+          btn.className = active
+            ? 'tool-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+            : 'tool-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition text-slate-400 hover:text-white hover:bg-studio-800 border border-transparent';
+        });
+        dom.canvas.style.cursor = tool === 'pan' ? 'grab' : tool === 'eyedropper' ? 'copy' : 'crosshair';
+      }
+
+      function setLayer(layer) {
+        state.layer = layer;
+        const isGround = layer === 'ground';
+        dom.btnLayerGround.className = isGround
+          ? 'px-2.5 py-1 rounded-md text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition'
+          : 'px-2.5 py-1 rounded-md text-xs font-semibold text-slate-400 hover:text-white border border-transparent transition';
+        dom.btnLayerOverlay.className = !isGround
+          ? 'px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 transition'
+          : 'px-2.5 py-1 rounded-md text-xs font-semibold text-slate-400 hover:text-white border border-transparent transition';
+        updateStatusBar();
+      }
+
+      function updateStatusBar() {
+        const { col, row } = state.hover;
+        dom.statusCoord.textContent = inBounds(col, row) ? `(${col}, ${row})` : '(-, -)';
+        dom.statusTile.textContent = `#${state.selectedTileIndex}`;
+        dom.statusLayer.textContent = state.layer === 'ground' ? 'Ground' : 'Overlay';
+        dom.statusElev.textContent = state.elevation;
+        dom.statusAngle.textContent = `${state.render.isoAngle.toFixed(1)}°`;
+        dom.statusZoom.textContent = `${Math.round(state.cam.zoom * 100)}%`;
+      }
+
+      // ============================================================
+      // FILE UPLOAD / SAVE / LOAD / EXPORT
+      // ============================================================
+      function loadTilesetFile(file) {
+        if (!file || !file.type.startsWith('image/')) {
+          showToast('Please select a valid PNG, JPG, or WebP image.');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = ev => {
+          const img = new Image();
+          img.onload = () => {
+            state.sourceImage = img;
+            state.sourceName = file.name;
+            dom.sourceNameBadge.textContent = file.name;
+            dom.sourceNameBadge.title = file.name;
+            sliceTileset();
+            showToast(`Loaded ${file.name} (${img.naturalWidth}×${img.naturalHeight})`);
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function exportMapPng() {
+        const size = state.gridSize;
+        const { tileW, tileH } = getGridMetrics();
+        const pad = 100;
+        const scaleFactor = state.render.spriteScale / 100;
+        const w = size * tileW + pad * 2;
+        const h = size * tileH + state.render.drawH * scaleFactor + pad * 2;
+        const off = document.createElement('canvas');
+        off.width = w;
+        off.height = h;
+        const octx = off.getContext('2d');
+        renderScene(octx, w, h, {
+          isExport: true,
+          camX: w / 2,
+          camY: pad + 32,
+          zoom: 1,
+        });
+        const link = document.createElement('a');
+        link.download = 'isometric-playground-v4-map.png';
+        link.href = off.toDataURL('image/png');
+        link.click();
+        showToast('Exported map PNG');
+      }
+
+      function saveMapJson() {
+        const payload = {
+          version: 4,
+          gridSize: state.gridSize,
+          slicer: state.slicer,
+          render: state.render,
+          map: state.map,
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const link = document.createElement('a');
+        link.download = 'isometric-playground-v4-map.json';
+        link.href = URL.createObjectURL(blob);
+        link.click();
+        showToast('Saved map JSON');
+      }
+
+      function loadMapJson(file) {
+        const reader = new FileReader();
+        reader.onload = ev => {
+          try {
+            const data = JSON.parse(ev.target.result);
+            if (!data.map || !data.gridSize) throw new Error('Invalid map file');
+            pushHistory();
+            state.gridSize = data.gridSize;
+            dom.gridSizeSelect.value = String(data.gridSize);
+            if (data.render) {
+              Object.assign(state.render, data.render);
+              syncRenderInputs();
+            }
+            state.map = data.map;
+            centerCamera();
+            render();
+            showToast('Loaded map JSON');
+          } catch (err) {
+            showToast('Failed to load JSON file.');
+          }
+        };
+        reader.readAsText(file);
+      }
+
+      // ============================================================
+      // EVENT LISTENERS
+      // ============================================================
+      function bindEvents() {
+        window.addEventListener('resize', () => {
+          resizeCanvas();
+          if (!dom.sliceModal.classList.contains('hidden')) applyModalZoom();
+        });
+
+        document.querySelectorAll('.tool-btn').forEach(btn => {
+          btn.addEventListener('click', () => setTool(btn.dataset.tool));
+        });
+
+        document.getElementById('btnUploadTileset').addEventListener('click', () => dom.tilesetInput.click());
+        dom.tilesetInput.addEventListener('change', e => {
+          if (e.target.files?.[0]) loadTilesetFile(e.target.files[0]);
+          e.target.value = '';
+        });
+
+        ['dragenter', 'dragover'].forEach(ev => {
+          window.addEventListener(ev, e => {
+            e.preventDefault();
+            dom.dropOverlay.classList.remove('hidden');
+          });
+        });
+        ['dragleave', 'drop'].forEach(ev => {
+          window.addEventListener(ev, e => {
+            e.preventDefault();
+            if (ev === 'drop' || e.relatedTarget === null) {
+              dom.dropOverlay.classList.add('hidden');
+            }
+          });
+        });
+        window.addEventListener('drop', e => {
+          const file = e.dataTransfer?.files?.[0];
+          if (file) loadTilesetFile(file);
+        });
+
+        dom.gridSizeSelect.addEventListener('change', () => {
+          const newSize = Number(dom.gridSizeSelect.value);
+          initMap(newSize);
+          centerCamera();
+          render();
+          showToast(`Grid resized to ${newSize}×${newSize}`);
+        });
+
+        dom.btnUndo.addEventListener('click', () => {
+          if (!state.history.length) return;
+          state.redoStack.push(cloneMap());
+          state.map = state.history.pop();
+          updateUndoRedoUI();
+          render();
+        });
+        dom.btnRedo.addEventListener('click', () => {
+          if (!state.redoStack.length) return;
+          state.history.push(cloneMap());
+          state.map = state.redoStack.pop();
+          updateUndoRedoUI();
+          render();
+        });
+
+        document.getElementById('btnClearMap').addEventListener('click', () => dom.clearModal.classList.remove('hidden'));
+        document.getElementById('btnCancelClear').addEventListener('click', () => dom.clearModal.classList.add('hidden'));
+        document.getElementById('btnConfirmClear').addEventListener('click', () => {
+          pushHistory();
+          state.map.ground = createEmptyLayer(state.gridSize);
+          state.map.overlay = createEmptyLayer(state.gridSize);
+          dom.clearModal.classList.add('hidden');
+          render();
+          showToast('Map cleared');
+        });
+        document.getElementById('btnExportPng').addEventListener('click', exportMapPng);
+        document.getElementById('btnSaveJson').addEventListener('click', saveMapJson);
+        document.getElementById('btnLoadJson').addEventListener('click', () => dom.jsonInput.click());
+        dom.jsonInput.addEventListener('change', e => {
+          if (e.target.files?.[0]) loadMapJson(e.target.files[0]);
+          e.target.value = '';
+        });
+
+        dom.chkHideEmpty.addEventListener('change', () => {
+          state.slicer.hideEmpty = dom.chkHideEmpty.checked;
+          renderPalette();
+        });
+        dom.rngThumbSize.addEventListener('input', () => {
+          const size = Math.max(32, Math.min(96, Number(dom.rngThumbSize.value) || 52));
+          dom.paletteGrid.style.setProperty('--palette-tile-size', `${size}px`);
+        });
+
+        // v4 Render Controls
+        dom.btnAutoMatch.addEventListener('click', autoMatchAngleAndFit);
+
+        document.querySelectorAll('.angle-preset-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.render.isoAngle = Number(btn.dataset.anglePreset);
+            syncRenderInputs();
+            render();
+          });
+        });
+
+        dom.rngIsoAngle.addEventListener('input', () => {
+          state.render.isoAngle = Number(dom.rngIsoAngle.value);
+          dom.numIsoAngle.value = state.render.isoAngle.toFixed(1);
+          updatePresetButtonHighlights();
+          updateStatusBar();
+          render();
+        });
+        dom.numIsoAngle.addEventListener('input', () => {
+          const val = Math.min(45, Math.max(15, Number(dom.numIsoAngle.value) || DEFAULT_ANGLE));
+          state.render.isoAngle = val;
+          dom.rngIsoAngle.value = val;
+          updatePresetButtonHighlights();
+          updateStatusBar();
+          render();
+        });
+
+        dom.rngSpriteScale.addEventListener('input', () => {
+          state.render.spriteScale = Number(dom.rngSpriteScale.value);
+          dom.numSpriteScale.value = Math.round(state.render.spriteScale);
+          render();
+        });
+        dom.numSpriteScale.addEventListener('input', () => {
+          const val = Math.min(200, Math.max(50, Number(dom.numSpriteScale.value) || 100));
+          state.render.spriteScale = val;
+          dom.rngSpriteScale.value = val;
+          render();
+        });
+
+        dom.rngTileGap.addEventListener('input', () => {
+          state.render.tileGap = Number(dom.rngTileGap.value) || 0;
+          dom.lblTileGap.textContent = `${state.render.tileGap} px`;
+          render();
+        });
+
+        dom.optAnchorY.addEventListener('input', () => {
+          state.render.anchorY = Number(dom.optAnchorY.value) || 0;
+          dom.lblAnchorY.textContent = `${state.render.anchorY} px`;
+          render();
+        });
+
+        dom.optDrawW.addEventListener('input', () => {
+          state.render.drawW = Math.max(24, Number(dom.optDrawW.value) || 96);
+          render();
+        });
+        dom.optDrawH.addEventListener('input', () => {
+          state.render.drawH = Math.max(16, Number(dom.optDrawH.value) || 64);
+          render();
+        });
+
+        dom.chkPixelArt.addEventListener('change', () => {
+          state.render.pixelArt = dom.chkPixelArt.checked;
+          renderPalette();
+          render();
+        });
+        dom.chkShowGrid.addEventListener('change', () => {
+          state.render.showGrid = dom.chkShowGrid.checked;
+          render();
+        });
+        dom.chkShowCoords.addEventListener('change', () => {
+          state.render.showCoords = dom.chkShowCoords.checked;
+          render();
+        });
+
+        dom.btnResetRender.addEventListener('click', () => {
+          state.render.drawW = 96;
+          state.render.drawH = 64;
+          state.render.isoAngle = DEFAULT_ANGLE;
+          state.render.spriteScale = 100;
+          state.render.tileGap = 0;
+          state.render.anchorY = 0;
+          dom.autoMatchReadout.textContent = 'Reset to 2:1 default (26.6°)';
+          syncRenderInputs();
+          centerCamera();
+          render();
+          showToast('Render options reset');
+        });
+
+        // Slicer sidebar inputs
+        [
+          [dom.sliceCols, 'cols'],
+          [dom.sliceRows, 'rows'],
+          [dom.sliceOffsetX, 'offsetX'],
+          [dom.sliceOffsetY, 'offsetY'],
+          [dom.sliceSpaceX, 'spaceX'],
+          [dom.sliceSpaceY, 'spaceY'],
+          [dom.sliceMargin, 'margin'],
+        ].forEach(([el, key]) => {
+          el.addEventListener('input', () => {
+            state.slicer[key] = Math.max(0, Number(el.value) || 0);
+            if (key === 'cols' || key === 'rows') state.slicer[key] = Math.max(1, state.slicer[key]);
+            sliceTileset();
+          });
+        });
+        dom.chkChromaKey.addEventListener('change', () => {
+          state.slicer.chromaKey = dom.chkChromaKey.checked;
+          sliceTileset();
+        });
+        dom.rngChromaTol.addEventListener('input', () => {
+          const val = Number(dom.rngChromaTol.value);
+          state.slicer.chromaTol = val;
+          dom.lblChromaTol.textContent = val;
+          if (state.slicer.chromaKey) sliceTileset();
+        });
+
+        // Slice Preview Modal
+        document.getElementById('btnSlicePreview').addEventListener('click', openSlicePreview);
+        document.getElementById('btnCloseSliceModal').addEventListener('click', () => dom.sliceModal.classList.add('hidden'));
+        document.getElementById('btnApplySlicer').addEventListener('click', applyManualSlicer);
+
+        [
+          dom.mSliceOffsetX,
+          dom.mSliceOffsetY,
+          dom.mSliceColSize,
+          dom.mSliceRowSize,
+          dom.mSliceSpaceX,
+          dom.mSliceSpaceY,
+          dom.mChkChromaKey,
+          dom.mChkHighlightEmpty,
+        ].forEach(el => {
+          el.addEventListener('input', updateSlicePreview);
+          el.addEventListener('change', updateSlicePreview);
+        });
+
+        document.querySelectorAll('.modal-zoom-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            modalZoomMode = btn.dataset.modalZoom;
+            document.querySelectorAll('.modal-zoom-btn').forEach(b => {
+              const active = b.dataset.modalZoom === modalZoomMode;
+              b.className = active
+                ? 'modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-cyan-300 bg-cyan-500/15 border border-cyan-500/40 transition'
+                : 'modal-zoom-btn px-2 py-1 rounded text-[11px] font-mono text-slate-400 hover:text-white border border-transparent transition';
+            });
+            applyModalZoom();
+          });
+        });
+
+        // Floating Layer & Elevation
+        dom.btnLayerGround.addEventListener('click', () => setLayer('ground'));
+        dom.btnLayerOverlay.addEventListener('click', () => setLayer('overlay'));
+        document.getElementById('btnElevDown').addEventListener('click', () => {
+          state.elevation = Math.max(-2, state.elevation - 1);
+          dom.lblElevation.textContent = state.elevation;
+          updateStatusBar();
+          render();
+        });
+        document.getElementById('btnElevUp').addEventListener('click', () => {
+          state.elevation = Math.min(4, state.elevation + 1);
+          dom.lblElevation.textContent = state.elevation;
+          updateStatusBar();
+          render();
+        });
+
+        // Camera buttons
+        document.getElementById('btnResetView').addEventListener('click', () => {
+          state.cam.zoom = 1;
+          centerCamera();
+          render();
+        });
+        document.getElementById('btnZoomIn').addEventListener('click', () => {
+          state.cam.zoom = Math.min(4, state.cam.zoom * 1.15);
+          updateStatusBar();
+          render();
+        });
+        document.getElementById('btnZoomOut').addEventListener('click', () => {
+          state.cam.zoom = Math.max(0.35, state.cam.zoom / 1.15);
+          updateStatusBar();
+          render();
+        });
+
+        // Canvas pointer interactions
+        dom.canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+        dom.canvas.addEventListener('pointerdown', e => {
+          const rect = dom.canvas.getBoundingClientRect();
+          const px = e.clientX - rect.left;
+          const py = e.clientY - rect.top;
+          state.lastPointer = { x: px, y: py };
+
+          if (e.button === 1 || state.spacePressed || state.tool === 'pan') {
+            state.isPanning = true;
+            dom.canvas.style.cursor = 'grabbing';
+            return;
+          }
+
+          const { col, row } = screenToGrid(px, py);
+          state.hover = { col, row };
+          updateStatusBar();
+
+          if (e.button === 2) {
+            pushHistory();
+            state.isRightErasing = true;
+            applyToolAt(col, row, true);
+          } else if (e.button === 0) {
+            if (state.tool !== 'eyedropper') pushHistory();
+            state.isDrawing = true;
+            state.lastPaintedKey = `${col},${row}`;
+            applyToolAt(col, row, false);
+          }
+        });
+
+        window.addEventListener('pointermove', e => {
+          const rect = dom.canvas.getBoundingClientRect();
+          const px = e.clientX - rect.left;
+          const py = e.clientY - rect.top;
+
+          if (state.isPanning) {
+            state.cam.x += px - state.lastPointer.x;
+            state.cam.y += py - state.lastPointer.y;
+            state.lastPointer = { x: px, y: py };
+            render();
+            return;
+          }
+
+          const { col, row } = screenToGrid(px, py);
+          if (col !== state.hover.col || row !== state.hover.row) {
+            state.hover = { col, row };
+            updateStatusBar();
+            render();
+          }
+
+          const key = `${col},${row}`;
+          if ((state.isDrawing || state.isRightErasing) && key !== state.lastPaintedKey) {
+            state.lastPaintedKey = key;
+            if (state.tool !== 'fill' && state.tool !== 'eyedropper') {
+              applyToolAt(col, row, state.isRightErasing);
+            }
+          }
+        });
+
+        window.addEventListener('pointerup', () => {
+          state.isDrawing = false;
+          state.isRightErasing = false;
+          state.isPanning = false;
+          state.lastPaintedKey = '';
+          dom.canvas.style.cursor = state.tool === 'pan' || state.spacePressed ? 'grab' : 'crosshair';
+        });
+
+        dom.canvas.addEventListener('wheel', e => {
+          e.preventDefault();
+          const rect = dom.canvas.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const my = e.clientY - rect.top;
+          const prevZoom = state.cam.zoom;
+          const factor = e.deltaY < 0 ? 1.1 : 0.91;
+          const nextZoom = Math.min(4, Math.max(0.35, prevZoom * factor));
+
+          state.cam.x = mx - ((mx - state.cam.x) / prevZoom) * nextZoom;
+          state.cam.y = my - ((my - state.cam.y) / prevZoom) * nextZoom;
+          state.cam.zoom = nextZoom;
+          updateStatusBar();
+          render();
+        }, { passive: false });
+
+        window.addEventListener('keydown', e => {
+          if (e.key === 'Escape' && !dom.sliceModal.classList.contains('hidden')) {
+            dom.sliceModal.classList.add('hidden');
+            return;
+          }
+          if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+          const k = e.key.toLowerCase();
+          if (k === ' ') {
+            state.spacePressed = true;
+            dom.canvas.style.cursor = 'grab';
+          } else if (k === 'b') {
+            setTool('brush');
+          } else if (k === 'e') {
+            setTool('eraser');
+          } else if (k === 'i') {
+            setTool('eyedropper');
+          } else if (k === 'g') {
+            setTool('fill');
+          } else if (k === 'h') {
+            setTool('pan');
+          } else if ((e.ctrlKey || e.metaKey) && k === 'z') {
+            e.preventDefault();
+            dom.btnUndo.click();
+          } else if ((e.ctrlKey || e.metaKey) && k === 'y') {
+            e.preventDefault();
+            dom.btnRedo.click();
+          }
+        });
+        window.addEventListener('keyup', e => {
+          if (e.key === ' ') {
+            state.spacePressed = false;
+            dom.canvas.style.cursor = state.tool === 'pan' ? 'grab' : 'crosshair';
+          }
+        });
+      }
+
+      // ============================================================
+      // BOOTSTRAP
+      // ============================================================
+      window.addEventListener('DOMContentLoaded', () => {
+        initMap(12);
+        bindEvents();
+        resizeCanvas();
+        generateStarterTileset();
+      });
+    })();
+  </script>
+</body>
+</html>
